@@ -56,7 +56,19 @@
   .link:hover { filter: brightness(1.1); }
   .tip { color: var(--muted); font-size: 12px; margin: 12px 0 0; text-align: center; }
   kbd { border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; font: inherit; font-weight: 600; }
-  button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .chips:empty::before { content: "Nothing hidden"; color: var(--muted); font-size: 12px; }
+  .chip { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 9px; border-radius: 6px; background: var(--fill); font-size: 12px; font-weight: 500; }
+  .chip button { display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer; }
+  .chip button:hover { color: CanvasText; }
+  .fg-r-ic { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .row { display: flex; gap: 8px; margin-bottom: 16px; }
+  .row input { flex: 1; min-width: 0; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--fill); color: CanvasText; font: inherit; }
+  .row button, .ghost { height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: CanvasText; font: inherit; font-weight: 500; cursor: pointer; }
+  .row button:hover, .ghost:hover { background: var(--fill); }
+  .ghost:disabled { opacity: .45; cursor: default; }
+  .card.slim { padding: 8px 12px; }
 </style>
 </head>
 <body>
@@ -89,8 +101,24 @@
     <button data-theme-opt="dark">Dark</button>
   </div>
 
+  <p class="label">Hidden genres</p>
+  <div class="chips" id="hidden-chips"></div>
+  <div class="row">
+    <input id="hide-input" list="hide-list" placeholder="Hide a genre or tag" aria-label="Hide a genre or tag" autocomplete="off" />
+    <button id="hide-add">Add</button>
+  </div>
+  <datalist id="hide-list"></datalist>
+
+  <div class="card slim">
+    <span>Hidden games: <b id="hidden-n">0</b></span>
+    <button class="ghost" id="unhide-all">Unhide all</button>
+  </div>
+
   <a class="link" href="https://fitgirl-repacks.site/" target="_blank" rel="noopener">Open FitGirl</a>
   <p class="tip">Press <kbd>/</kbd> on the site to search</p>
+  <script src="js/config.js"></script>
+  <script src="js/util.js"></script>
+  <script src="js/parse.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

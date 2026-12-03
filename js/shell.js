@@ -2,7 +2,7 @@
  * Owns the shared DOM refs (root, gridEl, …). Render and sheet fill them in.
  */
 
-let root, gridEl, upcomingEl, popularEl, metaEl, pagerEl, searchInput;
+let root, gridEl, upcomingEl, popularEl, metaEl, moreEl, searchInput;
 
 function injectShell() {
   // top floating toggle (always visible even when disabled)
@@ -30,8 +30,12 @@ function injectShell() {
           </a>
           <div class="fg-r-searchwrap">
             ${fgIcon("search")}
-            <input id="fg-r-search" type="search" placeholder="Filter repacks · Enter searches the whole site" aria-label="Search repacks" autocomplete="off" />
+            <input id="fg-r-search" type="search" placeholder="Search repacks · press Enter" aria-label="Search repacks (press Enter)" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="fg-r-sg-list" />
             <kbd class="fg-r-kbd" aria-hidden="true">/</kbd>
+            <div class="fg-r-sg" id="fg-r-sg" hidden>
+              <div class="fg-r-sg-status" id="fg-r-sg-status" role="status" hidden></div>
+              <div id="fg-r-sg-list" role="listbox" aria-label="Search suggestions"></div>
+            </div>
           </div>
           <div class="fg-r-controls">
             <button id="fg-r-favs" title="Show saved only" aria-pressed="false">${fgIcon("bookmark")}<span>Saved</span><span class="fg-r-count" id="fg-r-favs-n"></span></button>
@@ -61,13 +65,17 @@ function injectShell() {
           <button class="fg-r-dd-btn" id="fg-r-sort-btn" aria-haspopup="listbox" aria-expanded="false" title="Sort"><span>Newest</span></button>
           <div class="fg-r-dd-list" id="fg-r-sort-list" role="listbox" aria-label="Sort" hidden></div>
         </div>
+        <div class="fg-r-dd" id="fg-r-hide-dd">
+          <button class="fg-r-dd-btn" id="fg-r-hide-btn" aria-haspopup="listbox" aria-expanded="false" title="Hide games by genre or tag"><span>Hide</span></button>
+          <div class="fg-r-dd-list" id="fg-r-hide-list" role="listbox" aria-label="Hide genres" hidden></div>
+        </div>
         <div class="fg-r-meta" id="fg-r-meta" aria-live="polite"></div>
       </div>
       <div class="fg-r-layout" id="fg-r-layout">
         <div class="fg-r-main">
           <section class="fg-r-upcoming" id="fg-r-upcoming"></section>
           <main class="fg-r-grid" id="fg-r-grid"></main>
-          <nav class="fg-r-pager" id="fg-r-pager" aria-label="Pagination" hidden></nav>
+          <div class="fg-r-more" id="fg-r-more" aria-live="polite"></div>
         </div>
         <aside class="fg-r-pop" id="fg-r-pop" aria-label="Most popular repacks"></aside>
       </div>
@@ -84,47 +92,44 @@ function injectShell() {
   upcomingEl = root.querySelector("#fg-r-upcoming");
   popularEl = root.querySelector("#fg-r-pop");
   metaEl = root.querySelector("#fg-r-meta");
-  pagerEl = root.querySelector("#fg-r-pager");
+  moreEl = root.querySelector("#fg-r-more");
+  wireGrid();
 
-  initDropdown(
-    "fg-r-genre",
-    [{ value: "all", label: "All genres" }, ...(state.allGenres || []).map((g) => ({ value: g, label: g }))],
-    () => state.genre,
-    (v) => { state.genre = v; render(); }
-  );
+  // genre and Hide options are refilled on every render (syncDropdowns): they follow state
+  initDropdown("fg-r-genre", [], (v) => v === state.genre, (v) => { state.genre = v; render(); });
   // picking a month loads that archive page (the overlay re-boots on it)
   initDropdown(
     "fg-r-month",
     [{ value: "latest", label: "Latest posts" }, ...state.archives.map((a) => ({ value: a.key, label: a.count ? `${a.label} · ${a.count}` : a.label }))],
-    () => state.month,
+    (v) => v === state.month,
     (v) => { location.href = v === "latest" ? FG_HOME_URL : state.archives.find((a) => a.key === v)?.url || FG_HOME_URL; }
   );
   root.querySelector("#fg-r-month-dd").hidden = !state.archives.length;
-  initDropdown("fg-r-sort", FG_SORT_OPTS, () => state.sort, (v) => { state.sort = v; render(); });
+  initDropdown("fg-r-sort", FG_SORT_OPTS, (v) => v === state.sort, (v) => { state.sort = v; render(); });
+  // multi-select: each pick hides or shows every game with that genre
+  initDropdown("fg-r-hide", [], isHiddenGenre, (v) => { toggleHiddenGenre(v); render(); }, true);
 
-  searchInput.addEventListener("input", () => {
-    // clearing a site search goes back to the main page — the filtered
-    // results only exist on the search URL, empty means "everything"
-    if (!searchInput.value.trim() && state.siteQuery) {
-      location.href = FG_HOME_URL;
-      return;
-    }
-    state.query = searchInput.value.toLowerCase().trim(); render();
-  });
-  // Enter triggers a real site-wide search (?s=); the overlay boots on
-  // the results page too, so the same UI keeps working there.
+  // Typing never filters the grid; suggest.js lists matches in a dropdown.
+  // It registers first so its keydown can claim Enter for a highlighted row.
+  initSuggest();
+  // Enter runs a real site-wide search (?s=); the overlay boots on the
+  // results page too, so the same UI keeps working there. Enter on an empty
+  // box leaves a results page for the main page.
   searchInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && searchInput.value.trim()) {
+    if (e.key !== "Enter" || e.defaultPrevented) return;
+    const text = searchInput.value.trim();
+    if (text) {
       e.preventDefault();
-      location.href = fgSearchUrl(searchInput.value.trim());
+      location.href = fgSearchUrl(text);
+    } else if (state.siteQuery) {
+      e.preventDefault();
+      location.href = FG_HOME_URL;
     }
   });
-  // if we landed on a site-search URL, prefill from ?s= and label results
+  // if we landed on a site-search URL, prefill from ?s= and label results. The site already
+  // matched the posts (any word order, full text): they are never filtered by it again.
   state.siteQuery = new URLSearchParams(location.search).get("s") || "";
-  if (state.siteQuery) {
-    state.query = state.siteQuery.toLowerCase().trim();
-    searchInput.value = state.siteQuery;
-  }
+  if (state.siteQuery) searchInput.value = state.siteQuery;
   syncDropdowns();
   root.querySelectorAll("[data-view]").forEach((b) => b.addEventListener("click", () => {
     state.view = b.dataset.view; persist(); syncViewSeg(); render();
@@ -159,15 +164,15 @@ function syncViewSeg() {
 
 function applyVisibility() {
   const mini = document.querySelector("#fg-r-mini");
-  const count = document.querySelector("#fg-r-count");
-  if (count) count.textContent = state.items.length ? `${state.items.length} repacks on page` : "";
   if (state.enabled) {
     document.body.classList.add("fg-r-hide-orig");
     if (root) root.hidden = false;
     if (mini) mini.classList.add("is-on");
+    feedPoke();
   } else {
     document.body.classList.remove("fg-r-hide-orig");
     if (root) root.hidden = true;
     if (mini) mini.classList.remove("is-on");
+    feedStop(); // a disabled overlay loads nothing
   }
 }

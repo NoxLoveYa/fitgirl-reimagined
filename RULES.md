@@ -8,13 +8,19 @@ split into `js/`). New code follows them; fixes that break them get reverted.
 - **R1 — Ordered classic scripts, one shared scope.** `js/*.js` load in
   manifest order and share top-level scope (MV3 content scripts have no
   modules). No IIFE wrappers, no `import`. Nothing runs at load except
-  `main.js`'s boot sequence, so cross-file references always resolve.
-  File order and responsibility:
-  `config → util → parse → store → dropdown → theme → shell → render → sheet → main`.
+  `preload.js`'s pre-paint guard and `main.js`'s boot sequence, so cross-file
+  references always resolve. Two manifest entries: `config → preload`
+  (`document_start`, with the CSS) then
+  `util → parse → store → taglookup → dropdown → theme → shell → render → scroll → sheet → suggest → main`
+  (`document_end`). Full order:
+  `config → preload → util → parse → store → taglookup → dropdown → theme → shell → render → scroll → sheet → suggest → main`.
 - **R2 — One file, one job.** `config` values · `util` pure helpers ·
-  `parse` page→data · `store` state+persistence · `dropdown`/`theme` widgets ·
-  `shell` DOM skeleton · `render` state→DOM · `sheet` details modal ·
-  `main` boot only. A change touches one file; two files means rethink it.
+  `parse` page→data · `store` state+persistence · `taglookup` tags by slug (REST+cache) ·
+  `dropdown`/`theme` widgets ·
+  `shell` DOM skeleton · `render` state→DOM · `scroll` infinite-scroll fetching, buffer and Back snapshot
+  (data only: it calls render.js to draw) · `sheet` details modal ·
+  `suggest` search suggestions dropdown ·
+  `preload` pre-paint guard · `main` boot only. A change touches one file; two files means rethink it.
 - **R3 — No magic values in logic.** Numbers, URLs, regexes and option lists
   live in `js/config.js` (`FG_LIMITS`, `FG_SORT_OPTS`, `FG_RE`, …).
 
@@ -27,8 +33,11 @@ split into `js/`). New code follows them; fixes that break them get reverted.
   (`null` / `[]`). One malformed post must never break the page.
 - **R6 — State is the only shared mutable data.** All prefs in `store.js`.
   Storage keys are user data: renaming one orphans saved prefs, so key
-  changes ship with a CHANGELOG migration note.
-- **R7 — One writer to the DOM.** `render()` (plus the sheet module) owns
+  changes ship with a CHANGELOG migration note. The Back snapshot
+  (`FG_SNAPSHOT`, sessionStorage) follows the same logic: **bump
+  `FG_SNAPSHOT.version` whenever the RepackItem shape changes** (and add the
+  field to `FG_SNAPSHOT.fields`, which restore validates against).
+- **R7 — One writer to the DOM.** `render()` (plus the sheet and suggest modules) owns
   overlay output; everything shown derives from `state`. No component caches
   its own copy of filter/sort/theme values — it reads `state` on render.
 - **R8 — Instant UI, async data.** Sheets and rows render immediately;

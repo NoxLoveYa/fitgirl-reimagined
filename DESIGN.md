@@ -10,11 +10,15 @@ Applies to the **FitGirl Reimagined** overlay (`reimagined.css`, `js/shell.js`,
   instead of heavy shadows.
 - **Findable controls.** Header = identity, search, global toggles (Saved,
   layout, appearance, Original). The filter row under it holds what narrows
-  the list (genre, sort) next to the result count.
+  the list (genre, sort, Hide) next to the result count. Hide is a multi-select
+  listbox (checkbox before each option); a hidden game revealed by "Show" is dimmed (opacity .55)
+  with a "Hidden" badge; own tags use a tinted chip, inferred ones a dashed outline.
 - **Quiet chrome.** Icon-only segmented controls with `aria-label`/`title`;
   text only where an action needs a verb (Details, Copy magnet).
-- **Browsable.** Newer / Older pager is parsed from the site's own
-  `.paging-navigation` links.
+- **Browsable.** Infinite scroll follows the site's own `.paging-navigation` next
+  link; a month heading (`.fg-r-month`) marks each month change, and a quiet status line
+  (`.fg-r-more`, `aria-live="polite"`) under the grid says Loading…, the end, or offers
+  Retry / Load more. Off-screen cards use `content-visibility: auto`.
 
 ## Tokens (`#fg-r-root`, `[data-theme="light"]` overrides)
 
@@ -65,5 +69,6 @@ color). `prefers-reduced-motion` removes hover lift/zoom/shimmer.
 
 1. Reload the unpacked extension, open `https://fitgirl-repacks.site/`.
 2. Toggle layout and appearance; resize below 1024px and 760px.
-3. Click Older / Newer at the bottom of the grid.
+3. Scroll the grid: new cards appear without a click; on a month archive a month heading
+   appears when it runs into the next older month; open a post in this tab and press Back.
 4. Open a card and a popular row; check focus lands on Close, `Esc` closes.

@@ -1,7 +1,7 @@
 ﻿# FitGirl Reimagined
 
 A clean, modern front-end for [fitgirl-repacks.site](https://fitgirl-repacks.site/)
-â€” grid cards, instant search, size insights, and a popular rail. A Chrome/Arc
+— grid cards, site search, size insights, and a popular rail. A Chrome/Arc
 (MV3) extension that restyles the page in place. No tracking, no servers,
 no dependencies.
 
@@ -11,33 +11,52 @@ no dependencies.
 ## Features
 
 - **Card grid** with covers, version / NEW / compression-saving badges, and
-  original â†’ repack sizes up front
-- **Instant filter + real site search** â€” type to filter, Enter runs `?s=` search
+  original → repack sizes up front
+- **Live search suggestions** from the site's own search (3+ characters), no grid filtering
+- **Real site search** — type, then press Enter to run the `?s=` search (typing never filters)
 - **Most Popular rail** (sticky right column) with hover-prefetch instant sheets
 - **Upcoming digest** as an honest numbered text list with copy-to-clipboard
 - **Details sheet** per repack: specs, magnet copy buttons, torrent pages
 - **Auto / Light / Dark** themes ([DESIGN.md](DESIGN.md))
-- **Month picker** for the archive; the pager rolls over to the next/previous month at either end
-- **Newer / Older pagination** parsed from the site's own pager
+- **Infinite scroll**: more posts appear as you scroll, prefetched in the background so
+  there is no wait; it follows the site's own next link on the home page, month archives,
+  search results and tag pages, and runs on into the next older month with a month heading
+- **Month picker** to jump to a month of the archive
+- **Inferred genres**: tags such as Roguelike, Open World or Co-op are added
+  from the description text; they show as dashed chips, official tags stay first
+- **Hide games** by genre or tag (NSFW and Anime pinned, any genre works) from the
+  Hide menu or the popup, or one game at a time from its details sheet; hidden games
+  disappear from the grid, popular rail, upcoming list and search suggestions
+- **NSFW detection**: adult games are labelled automatically (the site's "Adult" tag, or
+  clear adult wording in the description) so they can be hidden in one click
+- **Your own tags** on any game, searchable, filterable and hideable like official ones
 - **Saved list**, genre + sort dropdowns, grid/list layouts, `/` shortcut
 
 ## Install (developer mode)
 
 1. Clone or download this repo.
 2. Open `chrome://extensions` (or `arc://extensions`), enable **Developer mode**.
-3. **Load unpacked** â†’ select this folder.
-4. Open [fitgirl-repacks.site](https://fitgirl-repacks.site/) â€” the overlay appears.
+3. **Load unpacked** → select this folder.
+4. Open [fitgirl-repacks.site](https://fitgirl-repacks.site/) — the overlay appears.
    The floating pill (bottom-left) toggles back to the original site anytime.
 
 ## Usage
 
 | Action | How |
 |---|---|
-| Filter loaded repacks | Type in search (or press `/`) |
-| Site-wide search | Type + **Enter** |
-| Back to homepage | Clear the search box on a results page |
+| Focus search | Press `/` |
+| Suggestions | Type 3+ characters; a dropdown lists matching repacks (grid is not filtered) |
+| Pick a suggestion | Click it, or **↓/↑** to highlight then **Enter**; opens the details sheet. **Esc** closes the list |
+| Site-wide search | Type + **Enter** with no suggestion highlighted, or the last "Search all results" row |
+| Back to homepage | **Enter** on an empty search box on a results page |
 | Details | Click a card, Details, or a popular row |
+| Browse older posts | Just scroll; the page keeps loading. "You've reached the end" marks the last page. If a request fails, press **Retry**; with a narrow filter that matches nothing for 5 pages, loading pauses until you press **Load more** |
+| Come back to where you were | Browser **Back** after leaving the page restores the loaded posts and scroll position (kept for this tab session only) |
 | Save a repack | Save button on any card |
+| Hide a genre | **Hide** menu in the filter row: tick NSFW, Anime or any genre (**↓** to open, **Space**/**Enter** to toggle, **Esc** to close). The popup lists the same genres as chips and lets you add one |
+| Hide one game | Open its details sheet, **Hide this game** (**Unhide** brings it back); **Unhide all** in the popup |
+| See hidden games | **Show** next to "N hidden" in the result line; revealed games are dimmed and badged. Leaving the page view resets it |
+| Tag a game | In its details sheet type a tag (suggestions from known genres), **Enter** or **Add**; the **x** on a tag removes it |
 | Theme | Auto / Light / Dark in the toolbar or popup |
 
 ## Project structure
@@ -46,17 +65,21 @@ no dependencies.
 manifest.json        MV3 manifest (versioned per change, see CHANGELOG.md)
 js/
   config.js          URLs, limits, sort options, page markers (R3)
+  preload.js         document_start guard: no original-site flash before the overlay
   util.js            Pure helpers: escapeHtml, gbToNum, normUrl (R4)
-  parse.js           Source-page parsers â†’ plain data, never throws (R5)
-  store.js           Single state object + chrome.storage prefs (R6)
-  dropdown.js        Custom accessible listbox widget
+  parse.js           Source-page parsers → plain data, never throws (R5)
+  store.js           Single state object + chrome.storage prefs, hide predicate (R6)
+  taglookup.js       Tags of rail entries by slug: one REST call, 7-day cache (R8)
+  dropdown.js        Custom accessible listbox widget (single and multi select)
   theme.js           Auto/Light/Dark resolution + application
   shell.js           Toolbar + layout skeleton, owns DOM refs
-  render.js          state â†’ DOM: grid, rail, digest (R7)
+  render.js          state → DOM: grid, rail, digest, scroll status (R7)
+  scroll.js          Infinite scroll: prefetch buffer, sentinel, Back snapshot (R8)
   sheet.js           Instant details sheet + prefetch cache (R8)
+  suggest.js         Live search suggestions dropdown (R8)
   main.js            Boot sequence only
 reimagined.css       Modern zinc/indigo theme, `fg-r-` prefixed (R13)
-popup.html / popup.js  Toolbar popup: toggle, layout, theme
+popup.html / popup.js  Toolbar popup: toggle, layout, theme, hidden genres
 icons/               Extension icons
 DESIGN.md            Visual system + measured contrast ratios
 RULES.md             Maintainability rules every change follows
@@ -66,16 +89,21 @@ CHANGELOG.md         Release history
 ## Privacy
 
 Everything runs locally in your browser. The only network calls are the ones
-*you* trigger: loading the site itself and prefetching a post when you hover
-its popular row. Preferences (theme, layout, saved list) stay in
-`chrome.storage.local`. No analytics, no external requests.
+*you* trigger: loading the site itself, fetching the site's next listing pages in the
+background as you scroll (one request at a time, at most two pages ahead, nothing while
+the tab is hidden or the overlay is off), prefetching a post when you hover
+its popular row, and fetching the site's search page for suggestions as you
+type (3+ characters, to fitgirl-repacks.site only), and, only while you hide a genre,
+one lookup of the popular rail's tags (cached 7 days). Preferences (theme, layout, saved list,
+hidden genres and games, your own tags) stay in `chrome.storage.local`. No analytics, no
+external requests.
 
 ## Contributing
 
-Read [RULES.md](RULES.md) first â€” especially R1 (file order/scope), R5
+Read [RULES.md](RULES.md) first — especially R1 (file order/scope), R5
 (parsers never throw) and R16 (verify with a real screenshot). Keep it
 dependency-free.
 
 ## License
 
-MIT â€” see [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE).

@@ -1,6 +1,17 @@
 /* FitGirl Reimagined — modern neutral theme (v0.7).
    Zinc palette, indigo accent, 4/8px spacing, 36px controls.
    See DESIGN.md. All classes prefixed fg-r-. */
+/* Pre-paint guard (js/preload.js, document_start): the first painted frame is
+   the overlay base color, never the original site. opacity (not visibility)
+   keeps innerText working for the parsers. The overlay root and #fg-r-mini
+   are children of <html>, so they are unaffected. main.js lifts the class. */
+html.fg-r-booting { background: #09090b !important; }
+html.fg-r-booting.fg-r-boot-light { background: #f6f6f8 !important; }
+@media (prefers-color-scheme: light) {
+  html.fg-r-booting:not(.fg-r-boot-dark) { background: #f6f6f8 !important; }
+}
+html.fg-r-booting body { opacity: 0 !important; transition: none !important; }
+
 body.fg-r-hide-orig #page,
 body.fg-r-hide-orig #main,
 body.fg-r-hide-orig .site-main,
@@ -209,6 +220,36 @@ body.fg-r-hide-orig.fg-r-light { background: #f6f6f8 !important; }
 }
 .fg-r-dd-list [role="option"]:hover, .fg-r-dd-list [role="option"]:focus-visible { background: var(--fg-fill); outline: none; }
 .fg-r-dd-list [role="option"][aria-selected="true"] { color: var(--fg-accent-text); font-weight: 650; }
+/* multi-select (Hide): a checkbox before each option */
+.fg-r-dd-list.is-multi [role="option"] { display: flex; align-items: center; gap: 8px; }
+.fg-r-dd-list.is-multi [role="option"]::before {
+  content: ""; flex: none; width: 14px; height: 14px; border-radius: 4px;
+  border: 1px solid var(--fg-border-strong);
+}
+.fg-r-dd-list.is-multi [role="option"][aria-selected="true"]::before {
+  border-color: var(--fg-accent);
+  background: var(--fg-accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 10px no-repeat;
+}
+
+/* Search suggestions: combobox listbox under the search box (focus stays in the input) */
+.fg-r-sg {
+  position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 60;
+  max-height: 420px; overflow-y: auto;
+  background: var(--fg-card); border: 1px solid var(--fg-border-strong); border-radius: 10px;
+  box-shadow: var(--fg-lift); padding: 4px;
+  scrollbar-width: thin; scrollbar-color: var(--fg-label-3) transparent;
+}
+.fg-r-sg[hidden] { display: none; }
+.fg-r-sg-row {
+  display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px;
+  border-radius: 6px; cursor: pointer; color: var(--fg-label); font-size: 13px; font-weight: 500;
+}
+.fg-r-sg-row[aria-selected="true"] { background: var(--fg-fill); }
+.fg-r-sg-thumb { flex: none; width: 40px; height: 54px; border-radius: 6px; object-fit: cover; background: var(--fg-fill-2); }
+.fg-r-sg-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fg-r-sg-size { flex: none; max-width: 40%; color: var(--fg-label-2); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fg-r-sg-all { min-height: 36px; color: var(--fg-accent-text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 24px; }
+.fg-r-sg-status { padding: 10px; color: var(--fg-label-2); font-size: 13px; }
 
 /* ---------- Layout: main column + right rail ---------- */
 .fg-r-layout {
@@ -237,12 +278,13 @@ body.fg-r-hide-orig.fg-r-light { background: #f6f6f8 !important; }
   display: flex; justify-content: space-between; align-items: center; gap: 8px;
   font-weight: 650; font-size: 14px; margin-bottom: 12px;
 }
-.fg-r-pop-head button, .fg-r-up-head button {
+.fg-r-pop-head button, .fg-r-up-head button, .fg-r-meta button, .fg-r-m-manage > button {
   background: transparent; border: 1px solid var(--fg-separator); color: var(--fg-label-2);
   border-radius: 6px; padding: 0 10px; min-height: 28px;
   cursor: pointer; font-size: 12px; font-weight: 500; font-family: inherit;
 }
-.fg-r-pop-head button:hover, .fg-r-up-head button:hover { background: var(--fg-fill); color: var(--fg-label); }
+.fg-r-pop-head button:hover, .fg-r-up-head button:hover, .fg-r-meta button:hover, .fg-r-m-manage > button:hover { background: var(--fg-fill); color: var(--fg-label); }
+.fg-r-meta button { margin-left: 4px; }
 
 /* Popular rail */
 .fg-r-pop-list { display: flex; flex-direction: column; gap: 2px; }
@@ -313,7 +355,10 @@ body.fg-r-hide-orig.fg-r-light { background: #f6f6f8 !important; }
   display: flex; flex-direction: column; cursor: pointer;
   box-shadow: var(--fg-shadow);
   transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease;
+  /* off-screen cards are not laid out or painted; the reserved height keeps the scrollbar steady */
+  content-visibility: auto; contain-intrinsic-size: auto 280px auto 430px;
 }
+.fg-r-grid.is-list .fg-r-card { contain-intrinsic-size: auto 280px auto 200px; }
 .fg-r-card:hover { transform: translateY(-2px); border-color: var(--fg-border-strong); box-shadow: var(--fg-lift); }
 .fg-r-cover { position: relative; background: var(--fg-fill); aspect-ratio: 16 / 10; overflow: hidden; }
 .fg-r-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .3s ease; }
@@ -369,6 +414,21 @@ body.fg-r-hide-orig.fg-r-light { background: #f6f6f8 !important; }
   font-size: 12px; font-weight: 500; background: var(--fg-fill);
   padding: 3px 9px; border-radius: 6px; color: var(--fg-label-2);
 }
+/* genre inferred from the description: dashed outline, not a filled official tag */
+.fg-r-genres span.fg-r-genre-inferred {
+  background: transparent; border: 1px dashed var(--fg-border-strong); padding: 2px 8px;
+}
+/* tag the user added by hand */
+.fg-r-genres span.fg-r-genre-user {
+  background: color-mix(in srgb, var(--fg-accent) 22%, transparent); color: var(--fg-accent-text);
+}
+.fg-r-genre-user button {
+  display: inline-grid; place-items: center; width: 16px; height: 16px; min-height: 0; margin-left: 4px; padding: 0;
+  vertical-align: middle; border: 0; border-radius: 4px; background: transparent; color: inherit; cursor: pointer;
+}
+.fg-r-genre-user button .fg-r-ic { width: 12px; height: 12px; }
+/* hidden game revealed by the Show peek */
+.fg-r-card.is-hidden, .fg-r-pop-item.is-hidden { opacity: .55; }
 .fg-r-desc {
   margin: 0; font-size: 13px; color: var(--fg-label-2); line-height: 1.55;
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
@@ -401,17 +461,20 @@ body.fg-r-hide-orig.fg-r-light { background: #f6f6f8 !important; }
   padding: 0 14px; min-height: 36px; cursor: pointer; font-weight: 600; font-size: 13px; font-family: inherit;
 }
 
-/* Pagination */
-.fg-r-pager { display: flex; justify-content: center; align-items: center; gap: 12px; padding: 0 0 8px; }
-.fg-r-pager[hidden] { display: none; }
-.fg-r-pg {
-  display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px;
-  background: var(--fg-card); border: 1px solid var(--fg-separator); border-radius: 8px;
-  color: var(--fg-label); font-size: 13px; font-weight: 500; text-decoration: none;
+/* Infinite scroll: month heading inside the grid, status line (and sentinel) below it */
+.fg-r-month {
+  grid-column: 1 / -1; margin: 8px 0 0; padding-bottom: 8px;
+  font-size: 15px; font-weight: 650; color: var(--fg-label);
+  border-bottom: 1px solid var(--fg-separator);
 }
-a.fg-r-pg:hover { background: var(--fg-fill); border-color: var(--fg-border-strong); }
-.fg-r-pg.is-off { opacity: .4; }
-.fg-r-pg-cur { color: var(--fg-label-2); font-size: 13px; font-variant-numeric: tabular-nums; min-width: 64px; text-align: center; }
+.fg-r-more { min-height: 1px; text-align: center; color: var(--fg-label-2); font-size: 13px; }
+.fg-r-more:not(:empty) { padding: 8px 0 16px; }
+.fg-r-more button {
+  background: transparent; border: 1px solid var(--fg-separator); color: var(--fg-label-2);
+  border-radius: 6px; padding: 0 10px; min-height: 28px; margin-left: 4px;
+  cursor: pointer; font-size: 12px; font-weight: 500; font-family: inherit;
+}
+.fg-r-more button:hover { background: var(--fg-fill); color: var(--fg-label); }
 
 .fg-r-foot {
   max-width: 1680px; margin: 0 auto;
@@ -451,6 +514,12 @@ a.fg-r-pg:hover { background: var(--fg-fill); border-color: var(--fg-border-stro
 }
 .fg-r-m-specs b { color: var(--fg-label); font-weight: 600; }
 .fg-r-genres.big span { font-size: 12.5px; }
+/* Hide / Unhide + own-tag editor under the sheet header */
+.fg-r-m-manage { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+.fg-r-m-manage input {
+  width: 180px; height: 28px; padding: 0 10px; border-radius: 6px; font: inherit; font-size: 12px;
+  border: 1px solid var(--fg-separator); background: var(--fg-fill); color: var(--fg-label);
+}
 .fg-r-m-grid { display: grid; grid-template-columns: 1.1fr 1fr; gap: 28px; margin-top: 16px; }
 .fg-r-m-cover { width: 100%; max-height: 340px; object-fit: cover; border-radius: 10px; }
 .fg-r-m-desc { color: var(--fg-label-2); font-size: 14px; line-height: 1.65; max-width: 65ch; }
