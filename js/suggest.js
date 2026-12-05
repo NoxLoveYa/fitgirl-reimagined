@@ -75,43 +75,15 @@ function suggestNormalize(s) {
 }
 
 /**
- * Keep only repack posts, capped at the list size.
- * @param {(import("./parse.js").RepackItem|null)[]} items
- * @returns {import("./parse.js").RepackItem[]}
- */
-function suggestKeep(items) {
-  return items.filter((it) => it && !FG_RE.nonRepackTitle.test(it.titleRaw)).slice(0, FG_LIMITS.suggestMax);
-}
-
-/**
- * Primary source: the REST API returns each post's full HTML, cover included.
- * Each post is wrapped in a detached <article> shaped like the site's own, so
- * parseArticle (the one parser) reads it. The HTML is only parsed in a
- * detached document, never injected into the page. Rejects on any failure.
- * Parsed items carry the same fields fetchPopular would produce for the post,
- * so they seed popCache: picking a row opens the sheet without a second fetch.
+ * Primary source: the REST API returns each post's full HTML, cover included, built into items by
+ * enrich.js (the same path that completes excerpts; it also seeds popCache, so picking a row opens
+ * the sheet without a second fetch). Posts that are no repack (digests, "Updates posted") are
+ * dropped by the parser. Rejects on any failure.
  * @param {string} q  normalized query
  * @returns {Promise<import("./parse.js").RepackItem[]>}
  */
 function fetchSuggestionsRest(q) {
-  return fetch(fgSuggestUrl(q), { credentials: "same-origin" })
-    .then((r) => { if (!r.ok) throw new Error("http " + r.status); return r.json(); })
-    .then((posts) => {
-      if (!Array.isArray(posts)) throw new Error("unexpected REST payload");
-      const items = posts.map((post) => {
-        const dateText = new Date(post.date).toLocaleDateString(FG_LOCALE, FG_DATE_FORMAT);
-        const doc = new DOMParser().parseFromString(
-          `<article><h1 class="entry-title"><a href="${escapeHtml(post.link)}">${post.title.rendered}</a></h1>` +
-          `<time datetime="${escapeHtml(post.date)}">${escapeHtml(dateText)}</time>` +
-          `<div class="entry-content">${post.content.rendered}</div></article>`,
-          "text/html"
-        );
-        return parseArticle(doc.querySelector("article"));
-      });
-      const kept = suggestKeep(items);
-      for (const it of kept) if (!popCache.has(it.url)) popCache.set(it.url, Promise.resolve(it));
-      return kept;
-    });
+  return fetchRestItems(fgSuggestUrl(q)).then((items) => items.slice(0, FG_LIMITS.suggestMax));
 }
 
 /**
@@ -125,7 +97,7 @@ function fetchSuggestionsHtml(q) {
     .then((r) => { if (!r.ok) throw new Error("http " + r.status); return r.text(); })
     .then((html) => {
       const doc = new DOMParser().parseFromString(html, "text/html");
-      return suggestKeep([...doc.querySelectorAll("article")].map((a) => parseArticle(a)));
+      return [...doc.querySelectorAll("article")].map((a) => parseArticle(a)).filter(Boolean).slice(0, FG_LIMITS.suggestMax);
     });
 }
 
@@ -203,22 +175,20 @@ function paintSuggest(loading) {
   } else {
     status = [suggestItems.length ? "" : "No matches", suggestHidden ? `${suggestHidden} hidden` : ""].filter(Boolean).join(" · ");
     html += suggestItems.map((it, i) => {
-      // excerpts (fallback source) run the size field into the next sentence: keep only the size itself
-      const size = it.repackSizeStr?.match(FG_RE.sizeToken)?.[0];
       // a row without a cover keeps an empty box so titles stay aligned
-      const cover = safeUrl(it.cover);
-      const thumb = cover
-        ? `<img class="fg-r-sg-thumb" src="${escapeHtml(cover)}" alt="" loading="lazy" />`
+      const attrs = coverAttrs(it.cover, it.covers);
+      const thumb = attrs
+        ? `<img class="fg-r-sg-thumb" ${attrs} alt="" loading="lazy" />`
         : `<span class="fg-r-sg-thumb"></span>`;
       return `
       <div class="fg-r-sg-row" role="option" id="fg-r-sg-${i}" data-i="${i}" aria-selected="false">
         ${thumb}
-        <span class="fg-r-sg-title">${escapeHtml(it.titleRaw)}</span>
-        ${size ? `<span class="fg-r-sg-size">${escapeHtml(size)}</span>` : ""}
+        <span class="fg-r-sg-title">${highlightMatch(it.titleRaw, suggestQuery)}</span>
+        ${it.repackSizeStr ? `<span class="fg-r-sg-size">${escapeHtml(it.repackSizeStr)}</span>` : ""}
       </div>`;
     }).join("");
     const n = suggestItems.length;
-    html += `<div class="fg-r-sg-row fg-r-sg-all" role="option" id="fg-r-sg-${n}" data-i="${n}" aria-selected="false">Search all results for “${q}”</div>`;
+    html += `<div class="fg-r-sg-row fg-r-sg-all" role="option" id="fg-r-sg-${n}" data-i="${n}" aria-selected="false">${fgIcon("search")}<span class="fg-r-sg-all-t">Search all results for “${q}”</span></div>`;
   }
   suggestStatusEl.textContent = status;
   suggestStatusEl.hidden = !status;

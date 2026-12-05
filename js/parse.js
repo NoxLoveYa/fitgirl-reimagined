@@ -22,11 +22,13 @@
  * @property {number|null} repackGB
  * @property {number|null} savedPct
  * @property {string|null} version
- * @property {string} cover
+ * @property {string} cover           First usable image of the post ("" when it has none)
+ * @property {string[]} covers        Other usable images, tried one by one if `cover` fails to load
  * @property {string} desc
  * @property {{label:string,href:string}[]} magnets
  * @property {{label:string,href:string}[]} torrents
  * @property {string[]} screenshots
+ * @property {boolean} partial        Parsed from a search excerpt: no cover, magnets or description yet (enrich.js completes it)
  * @property {boolean} [isLatest]     Attached by collect(), not the parser
  */
 
@@ -169,15 +171,18 @@ function mergeNumberTags(tags) {
 }
 
 /**
- * The official "Genres/Tags:" tags. The site writes each tag as a link
- * (`Genres/Tags: <a>Strategy</a>, <a>RTS</a><br>`), so link texts are read straight from
- * the DOM; the line's text split on commas is the fallback for posts without links.
- * Never throws.
+ * The official "Genres/Tags:" tags. The site writes each tag as a link into its tag taxonomy
+ * (`Genres/Tags: <a href=".../tag/rts/">RTS</a>, …<br>`), so link texts are read straight from
+ * the DOM. Only `/tag/` links count: a search excerpt's paragraph also holds its "Continue
+ * reading" link. Without links in the line (an excerpt, an old post) the tag links of the post's
+ * footer are used, then the line's text split on commas. Never throws.
  * @param {Element} article
  * @param {string|null} genresRaw  Text of the Genres/Tags line (fallback source)
  * @returns {string[]}  All tags, uncapped
  */
 function officialTags(article, genresRaw) {
+  const isTag = (a) => FG_RE.tagPath.test(a.pathname || "");
+  const textOf = (a) => (a.textContent || "").trim();
   try {
     const line = [...article.querySelectorAll("p")].find((p) => FG_RE.genresLabel.test(p.textContent || ""));
     const links = [];
@@ -189,18 +194,123 @@ function officialTags(article, genresRaw) {
         continue;
       }
       if (node.nodeName === "BR" || (node.nodeType === 3 && FG_RE.nextSpecField.test(text))) break;
-      if (node.nodeName === "A") {
-        const t = text.trim();
-        if (t) links.push(t);
-      }
+      if (node.nodeName === "A" && isTag(node) && textOf(node)) links.push(textOf(node));
     }
     if (links.length) return mergeNumberTags(links);
+    const footer = [...article.querySelectorAll(".tag-links a")].filter(isTag).map(textOf).filter(Boolean);
+    if (footer.length) return mergeNumberTags(footer);
   } catch { /* fall through to the text split */ }
   return genresRaw
     ? mergeNumberTags(
       genresRaw.split(FG_RE.nextSpecField)[0].split(",").map((s) => s.trim()).filter(Boolean)
     )
     : [];
+}
+
+/**
+ * Values of the spec lines ("Genres/Tags:", "Companies:", "Languages:", "Original Size:",
+ * "Repack Size:"). A value runs from its label to the next label or the end of its line, so it is
+ * right on a full post (one line each) and on a search excerpt (everything in one paragraph). The
+ * excerpt's "… Continue reading" tail is cut off. The first occurrence of a label wins.
+ * @param {string} text  the post's text
+ * @returns {{genres?: string, company?: string, languages?: string, orig?: string, repack?: string}}
+ */
+function specValues(text) {
+  const out = {};
+  const marks = [...text.matchAll(FG_RE.specLabel)];
+  marks.forEach((m, i) => {
+    const key = FG_SPEC_KEYS[m[1].slice(0, 3).toLowerCase()];
+    if (key in out) return;
+    const end = i + 1 < marks.length ? marks[i + 1].index : text.length;
+    let value = text.slice(m.index + m[0].length, end).replace(/^\s+/, "").split("\n")[0].replace(FG_RE.moreLink, "").trim();
+    // a language list ends where the codes do: an excerpt goes on with a sentence ("… This game requires")
+    if (key === "languages") value = value.match(FG_RE.languagesValue)?.[0] ?? value;
+    if (value) out[key] = value;
+  });
+  return out;
+}
+
+/**
+ * A size field reduced to the size itself ("from 75.8 GB [Selective Download] … Continue reading"
+ * -> "from 75.8 GB"). A value with no recognizable size is kept as written.
+ * @param {string|undefined} raw
+ * @returns {string|null}
+ */
+function sizeValue(raw) {
+  if (!raw) return null;
+  const token = raw.match(FG_RE.sizeToken)?.[0].trim();
+  return token && FG_RE.sizeUnit.test(token) ? token : raw;
+}
+
+/**
+ * Whether a post is no repack: an Updates Digest, the Updates List page, "… Updates posted" news
+ * (FG_RE.nonRepackTitle), or an article WordPress classed as the digest category or a static page.
+ * The one predicate every list of games goes through (parseArticle returns null for these).
+ * @param {string} title
+ * @param {string} [className]  the article's class attribute
+ * @returns {boolean}
+ */
+function isNonRepack(title, className = "") {
+  return FG_RE.nonRepackTitle.test(title) || FG_RE.nonRepackClass.test(className);
+}
+
+/**
+ * Whether a post is no game because it has no "Repack Size" (site news: donations, "HDD or SSD?",
+ * dated notices: every real repack has the line). A search excerpt is not judged yet: it may be cut
+ * before the line, so the verdict waits for the full post (enrich.js asks again with partial = false).
+ * Together with isNonRepack the one predicate every list of games goes through.
+ * @param {boolean} partial  parsed from an excerpt
+ * @param {string|null} repackSizeStr
+ * @returns {boolean}
+ */
+function isSizeless(partial, repackSizeStr) {
+  return !partial && !repackSizeStr;
+}
+
+/**
+ * The address of an image: `src`, else the attributes lazy-loading plugins use, else the first URL
+ * of `srcset`. A data: placeholder is not an address. Absolute, https where the host is known to serve it.
+ * @param {Element} img
+ * @returns {string}  "" when it has none
+ */
+function imgUrl(img) {
+  const attrs = [...FG_IMG_ATTRS.map((a) => img.getAttribute(a)), (img.getAttribute("srcset") || "").trim().split(/\s+/)[0]];
+  const raw = attrs.find((v) => v && !/^data:/i.test(v));
+  try {
+    return raw ? safeUrl(upgradeHttps(new URL(raw, img.baseURI).href)) : "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Whether an image can be the cover: not a smiley/emoji/avatar/tracking pixel (class or URL) and
+ * not an icon (a width or height attribute of FG_LIMITS.coverMinPx or less).
+ * @param {Element} img
+ * @returns {boolean}
+ */
+function isCoverImg(img) {
+  const sides = ["width", "height"].map((a) => Number.parseInt(img.getAttribute(a), 10)).filter(Number.isFinite);
+  return !(sides.length && Math.min(...sides) <= FG_LIMITS.coverMinPx)
+    && !FG_RE.coverSkipClass.test(img.getAttribute("class") || "")
+    && !FG_RE.coverSkipSrc.test(img.getAttribute("src") || "");
+}
+
+/**
+ * Usable image addresses of a post, best cover first: the left-aligned image of the content (the
+ * site's cover pattern), the other images of the content, then any image of the article. Each once.
+ * @param {Element} article
+ * @returns {string[]}
+ */
+function coverUrls(article) {
+  const urls = [];
+  for (const sel of [".entry-content img.alignleft", ".entry-content img", "img"]) {
+    for (const img of article.querySelectorAll(sel)) {
+      const u = isCoverImg(img) ? imgUrl(img) : "";
+      if (u && !urls.includes(u)) urls.push(u);
+    }
+  }
+  return urls;
 }
 
 /**
@@ -239,43 +349,44 @@ function descriptionSource(article) {
 }
 
 /**
- * Parse one repack post. Returns null for non-repack articles (Upcoming…).
+ * Parse one repack post. Returns null for articles that are no repack (Upcoming, Updates Digest,
+ * Updates List… see isNonRepack) and for complete posts with no Repack Size (see isSizeless).
  * Never throws — a single malformed post must not break the page.
  * @param {Element} article
  * @returns {RepackItem|null}
  */
 function parseArticle(article) {
   try {
+    // titles and the category are read as textContent, never innerText: innerText applies the
+    // theme's `text-transform: uppercase` (.entry-title, .cat-links) and would store ALL CAPS data
+    const textOf = (el) => (el?.textContent || "").replace(/\s+/g, " ").trim();
     const titleEl = article.querySelector("h1.entry-title a, h1.entry-title, h1 a, h2 a");
-    const titleRaw = (titleEl?.innerText || article.querySelector("h1")?.innerText || "Untitled").trim();
+    const titleRaw = textOf(titleEl) || textOf(article.querySelector("h1")) || "Untitled";
     const url = titleEl?.href || article.querySelector("h1 a")?.href || location.href;
 
     if (FG_RE.upcomingTitle.test(titleRaw)) return null; // handled separately
+    if (isNonRepack(titleRaw, article.getAttribute("class") || "")) return null;
 
-    const cat = article.querySelector(".cat-links a")?.innerText?.trim() || "Repack";
+    const cat = textOf(article.querySelector(".cat-links a")) || "Repack";
     const timeEl = article.querySelector("time");
-    const date = timeEl?.getAttribute("datetime") || timeEl?.innerText || "";
-    const dateShort = timeEl?.innerText?.trim() || "";
+    const date = timeEl?.getAttribute("datetime") || textOf(timeEl);
+    const dateShort = textOf(timeEl);
+
+    // a search page lists excerpts: spec lines but no cover, description or magnets (enrich.js completes them)
+    const partial = !!article.querySelector(".entry-summary") || !article.querySelector(".entry-content");
 
     const text = article.innerText || "";
-    const get = (re) => {
-      const m = text.match(re);
-      return m ? m[1].trim() : null;
-    };
+    const spec = specValues(text);
+    const company = spec.company || null;
+    const languages = spec.languages || null;
+    const origSizeStr = sizeValue(spec.orig);
+    const repackSizeStr = sizeValue(spec.repack);
+    if (isSizeless(partial, repackSizeStr)) return null;
 
-    const genresRaw = get(/Genres\/Tags:\s*([^\n]+)/i);
-    const company = get(/Company:\s*([^\n]+)/i);
-    const languages = get(/Languages:\s*([^\n]+)/i);
-    const origSizeStr = get(/Original Size:\s*([^\n]+)/i);
-    const repackSizeStr = get(/Repack Size:\s*([^\n]+)/i);
+    const officialGenres = officialTags(article, spec.genres || null).slice(0, FG_LIMITS.genresPerCard);
 
-    const officialGenres = officialTags(article, genresRaw).slice(0, FG_LIMITS.genresPerCard);
-
-    const imgEl =
-      article.querySelector(".entry-content img.alignleft") ||
-      article.querySelector(".entry-content img") ||
-      article.querySelector("img");
-    const cover = imgEl?.src || "";
+    const [cover = "", ...others] = coverUrls(article);
+    const covers = others.slice(0, FG_LIMITS.coverAlternates);
 
     // description: first long <p> after the specs, else the Game Description section
     let desc = "";
@@ -294,10 +405,9 @@ function parseArticle(article) {
       .filter((a) => FG_RE.torrentHost.test(a.hostname))
       .map((a) => ({ label: a.innerText.slice(0, 60) || a.hostname, href: a.href }))
       .slice(0, FG_LIMITS.torrentsMax);
-    const screenshots = [...article.querySelectorAll(".entry-content img")]
-      .map((i) => i.src)
-      .filter((s) => s && s !== cover)
-      .slice(0, FG_LIMITS.screenshotsMax);
+    const screenshots = [...new Set(
+      [...article.querySelectorAll(".entry-content img")].filter(isCoverImg).map(imgUrl)
+    )].filter((s) => s && s !== cover).slice(0, FG_LIMITS.screenshotsMax);
 
     const origGB = gbToNum(origSizeStr);
     const repackGB = gbToNum(repackSizeStr);
@@ -319,8 +429,8 @@ function parseArticle(article) {
     return {
       id, name, titleRaw, url, cat, date, dateShort,
       genres, inferredGenres, company, languages, origSizeStr, repackSizeStr,
-      origGB, repackGB, savedPct, version, cover, desc,
-      magnets, torrents, screenshots,
+      origGB, repackGB, savedPct, version, cover, covers, desc,
+      magnets, torrents, screenshots, partial,
     };
   } catch (e) {
     console.warn("[FG-R] parseArticle failed:", e);

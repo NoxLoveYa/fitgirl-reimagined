@@ -1,120 +1,174 @@
 <!doctype html>
-<html>
+<html lang="en">
 <head>
 <meta charset="utf-8" />
 <style>
+  /* Liquid Glass popup (spec: docs/redesign/liquid-glass-spec.md). One token set; light-dark() picks
+     the side from color-scheme, which follows the system unless popup.js sets data-theme from the
+     stored Appearance choice. The group cards are translucent fills over the ambient wash: no blur. */
   :root {
     color-scheme: light dark;
-    --accent: #4f46e5;
-    --fill: color-mix(in srgb, CanvasText 6%, transparent);
-    --line: color-mix(in srgb, CanvasText 12%, transparent);
-    --muted: color-mix(in srgb, CanvasText 65%, Canvas);
+    --bg: light-dark(#f2f2f7, #0b0b0e);
+    --group: light-dark(rgba(255, 255, 255, .78), rgba(28, 28, 32, .72));
+    --edge: light-dark(inset 0 1px 0 rgba(255, 255, 255, .95), inset 0 1px 0 rgba(255, 255, 255, .12));
+    --ring: light-dark(0 0 0 1px rgba(0, 0, 0, .05), 0 0 0 1px rgba(255, 255, 255, .07));
+    --lift: light-dark(0 4px 16px rgba(30, 20, 60, .08), 0 6px 22px rgba(0, 0, 0, .35));
+    --label: light-dark(#1d1d1f, #f5f5f7);
+    --label-2: light-dark(#3c3c43, #aeaeb2);
+    --fill: light-dark(rgba(118, 118, 128, .12), rgba(255, 255, 255, .08));
+    --fill-2: light-dark(rgba(118, 118, 128, .24), rgba(255, 255, 255, .16));
+    --thumb: light-dark(#ffffff, rgba(255, 255, 255, .2));
+    --sep: light-dark(rgba(60, 60, 67, .14), rgba(255, 255, 255, .12));
+    --accent: light-dark(#d1196a, #d6246e);
+    --accent-text: light-dark(#c2185b, #ff6fa3);
+    --green: light-dark(#1e7e34, #30d158);
+    --amb-1: light-dark(rgba(214, 36, 110, .14), rgba(214, 36, 110, .24));
+    --amb-2: light-dark(rgba(99, 102, 241, .1), rgba(99, 102, 241, .16));
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro", "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+    --font-d: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro", "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+    --ease: cubic-bezier(.2, .8, .2, 1);
+    --ease-out: cubic-bezier(.32, .72, 0, 1);
   }
+  :root[data-theme="light"] { color-scheme: light; }
+  :root[data-theme="dark"] { color-scheme: dark; }
   * { box-sizing: border-box; }
   body {
     width: 320px; margin: 0; padding: 16px;
-    font: 13px/1.5 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-    background: Canvas; color: CanvasText;
+    font: 14px/1.43 var(--font); color: var(--label); -webkit-font-smoothing: antialiased;
+    background:
+      radial-gradient(360px 240px at 8% -4%, var(--amb-1), transparent 70%),
+      radial-gradient(320px 240px at 100% 6%, var(--amb-2), transparent 68%),
+      radial-gradient(380px 260px at 70% 100%, var(--amb-1), transparent 72%),
+      var(--bg);
   }
-  header { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
   .logo {
-    width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center;
-    background: linear-gradient(135deg, #6366f1, #4338ca); color: #fff; font-weight: 800; font-size: 13px;
+    width: 34px; height: 34px; flex: none; border-radius: 11px; display: grid; place-items: center;
+    background: linear-gradient(145deg, #d6246e, #a3124c); color: #fff; font: 800 12.5px/1 var(--font); letter-spacing: .3px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 2px 8px rgba(163, 18, 76, .35);
   }
-  h1 { font-size: 15px; font-weight: 650; margin: 0; line-height: 1.2; }
-  .sub { color: var(--muted); font-size: 12px; margin: 0; }
-  .card {
-    display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    padding: 12px; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 16px;
-  }
-  .card b { display: block; font-weight: 600; }
-  .card small { color: var(--muted); }
-  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); margin-right: 6px; }
-  .on-state .dot { background: #22c55e; }
-  .switch {
-    position: relative; width: 40px; height: 24px; flex-shrink: 0; padding: 0;
-    border: 0; border-radius: 999px; background: var(--line); cursor: pointer; transition: background .15s;
-  }
+  h1 { margin: 0; font: 650 16px/1.2 var(--font-d); letter-spacing: -.01em; }
+  .sub { margin: 0; color: var(--label-2); font-size: 12.5px; }
+
+  /* group cards: translucent fill with a glass edge */
+  .group { margin-bottom: 14px; padding: 4px 14px; border-radius: 22px; background: var(--group); box-shadow: var(--edge), var(--ring), var(--lift); }
+  .group > * + * { border-top: 1px solid var(--sep); }
+  .item { padding: 12px 0; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .row > div > b { display: block; font-weight: 600; }
+  .row small { color: var(--label-2); font-size: 12.5px; }
+  .dot { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--label-2); vertical-align: 1px; }
+  .on-state .dot { background: var(--green); }
+  .label { margin: 0 0 8px 2px; color: var(--label-2); font: 600 12.5px/1 var(--font); }
+
+  /* the overlay switch: same shape as the mini bar's */
+  .switch { position: relative; flex: none; width: 44px; height: 26px; padding: 0; border: 0; border-radius: 13px; background: var(--fill-2); cursor: pointer; transition: background 160ms var(--ease); }
   .switch::after {
-    content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px;
-    border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .15s;
+    content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%;
+    background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .3); transition: transform 200ms var(--ease-out);
   }
   .switch[aria-checked="true"] { background: var(--accent); }
-  .switch[aria-checked="true"]::after { transform: translateX(16px); }
-  .label { font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 6px; }
-  .seg { display: flex; gap: 2px; padding: 3px; margin-bottom: 16px; background: var(--fill); border: 1px solid var(--line); border-radius: 10px; }
+  .switch[aria-checked="true"]::after { transform: translateX(18px); }
+
+  /* segmented text controls */
+  .seg { display: flex; gap: 2px; padding: 3px; border-radius: 19px; background: var(--fill); }
   .seg button {
-    flex: 1; height: 30px; border: 0; border-radius: 7px; background: transparent; color: var(--muted);
-    font: inherit; font-weight: 500; cursor: pointer;
+    flex: 1; height: 32px; border: 0; border-radius: 16px; background: transparent; color: var(--label);
+    font: 550 13.5px/1 var(--font); cursor: pointer; transition: background 160ms var(--ease);
   }
-  .seg button:hover { color: CanvasText; }
-  .seg button.on { background: Canvas; color: CanvasText; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
-  .link {
-    display: flex; align-items: center; justify-content: center; height: 36px;
-    border-radius: 8px; background: var(--accent); color: #fff; text-decoration: none; font-weight: 600;
-  }
-  .link:hover { filter: brightness(1.1); }
-  .tip { color: var(--muted); font-size: 12px; margin: 12px 0 0; text-align: center; }
-  kbd { border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; font: inherit; font-weight: 600; }
-  button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-  .chips:empty::before { content: "Nothing hidden"; color: var(--muted); font-size: 12px; }
-  .chip { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 9px; border-radius: 6px; background: var(--fill); font-size: 12px; font-weight: 500; }
-  .chip button { display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer; }
-  .chip button:hover { color: CanvasText; }
+  .seg button:hover { background: var(--fill); }
+  .seg button.on { background: var(--thumb); box-shadow: 0 1px 4px rgba(0, 0, 0, .18); }
+
+  /* hidden genres */
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .chips:empty::before { content: "Nothing hidden"; color: var(--label-2); font-size: 12.5px; }
+  .chip { display: inline-flex; align-items: center; gap: 2px; height: 30px; padding: 0 3px 0 12px; border-radius: 15px; background: var(--fill); font-size: 12.5px; font-weight: 500; }
+  .chip button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 12px; background: transparent; color: var(--label-2); cursor: pointer; }
+  .chip button:hover { background: var(--fill-2); color: var(--label); }
   .fg-r-ic { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .row { display: flex; gap: 8px; margin-bottom: 16px; }
-  .row input { flex: 1; min-width: 0; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--fill); color: CanvasText; font: inherit; }
-  .row button, .ghost { height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: CanvasText; font: inherit; font-weight: 500; cursor: pointer; }
-  .row button:hover, .ghost:hover { background: var(--fill); }
-  .ghost:disabled { opacity: .45; cursor: default; }
-  .card.slim { padding: 8px 12px; }
+  .add { display: flex; gap: 8px; }
+  .add input { flex: 1; min-width: 0; height: 36px; padding: 0 14px; border: 0; border-radius: 18px; background: var(--fill); color: var(--label); font: 400 14px/1 var(--font); }
+  .add input::placeholder { color: var(--label-2); opacity: 1; }
+  .pill {
+    height: 36px; padding: 0 16px; border: 0; border-radius: 18px; background: var(--fill); color: var(--label);
+    font: 600 13.5px/1 var(--font); cursor: pointer; transition: background 160ms var(--ease);
+  }
+  .pill:hover:not(:disabled) { background: var(--fill-2); }
+  .pill:disabled { opacity: .45; cursor: default; }
+  .pill.small { height: 32px; padding: 0 14px; border-radius: 16px; font-size: 13px; }
+
+  .open {
+    display: flex; align-items: center; justify-content: center; height: 42px; border-radius: 21px;
+    background: var(--accent); color: #fff; text-decoration: none; font: 600 14px/1 var(--font);
+    transition: filter 160ms var(--ease), transform 120ms var(--ease);
+  }
+  .open:hover { filter: brightness(1.08); }
+  .open:active { transform: scale(.97); }
+  .tip { margin: 12px 0 0; text-align: center; color: var(--label-2); font-size: 12.5px; }
+  kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 5px; margin: 0 2px; border: 1px solid var(--sep); border-radius: 7px; font: 600 11.5px/1 var(--font); vertical-align: middle; }
+
+  button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+    .open:active { transform: none; }
+  }
+  @media (prefers-contrast: more) {
+    :root { --label-2: var(--label); --sep: light-dark(rgba(60, 60, 67, .4), rgba(255, 255, 255, .4)); }
+    .group { background: Canvas; box-shadow: 0 0 0 1px var(--sep); }
+  }
 </style>
 </head>
 <body>
   <header>
-    <div class="logo">FG</div>
+    <div class="logo" aria-hidden="true">FG</div>
     <div>
       <h1>FitGirl Reimagined</h1>
-      <p class="sub">Modern overlay for fitgirl-repacks.site</p>
+      <p class="sub">Overlay for fitgirl-repacks.site</p>
     </div>
   </header>
 
-  <div class="card" id="card">
-    <div>
-      <b>Overlay</b>
-      <small><span class="dot"></span><span id="status"></span></small>
+  <div class="group">
+    <div class="item row" id="card">
+      <div>
+        <b>Overlay</b>
+        <small><span class="dot"></span><span id="status"></span></small>
+      </div>
+      <button id="toggle" class="switch" role="switch" aria-checked="true" aria-label="Enable overlay"></button>
     </div>
-    <button id="toggle" class="switch" role="switch" aria-checked="true" aria-label="Enable overlay"></button>
+    <div class="item">
+      <p class="label">Layout</p>
+      <div class="seg" role="group" aria-label="Layout">
+        <button id="grid">Grid</button>
+        <button id="list">List</button>
+      </div>
+    </div>
+    <div class="item">
+      <p class="label">Appearance</p>
+      <div class="seg" role="group" aria-label="Appearance">
+        <button data-theme-opt="system">Auto</button>
+        <button data-theme-opt="light">Light</button>
+        <button data-theme-opt="dark">Dark</button>
+      </div>
+    </div>
   </div>
 
-  <p class="label">Layout</p>
-  <div class="seg" role="group" aria-label="Layout">
-    <button id="grid">Grid</button>
-    <button id="list">List</button>
+  <div class="group">
+    <div class="item">
+      <p class="label">Hidden genres</p>
+      <div class="chips" id="hidden-chips"></div>
+      <div class="add">
+        <input id="hide-input" list="hide-list" placeholder="Hide a genre or tag" aria-label="Hide a genre or tag" autocomplete="off" />
+        <button class="pill" id="hide-add">Add</button>
+      </div>
+      <datalist id="hide-list"></datalist>
+    </div>
+    <div class="item row">
+      <span>Hidden games: <b id="hidden-n">0</b></span>
+      <button class="pill small" id="unhide-all">Unhide all</button>
+    </div>
   </div>
 
-  <p class="label">Appearance</p>
-  <div class="seg" role="group" aria-label="Appearance">
-    <button data-theme-opt="system">Auto</button>
-    <button data-theme-opt="light">Light</button>
-    <button data-theme-opt="dark">Dark</button>
-  </div>
-
-  <p class="label">Hidden genres</p>
-  <div class="chips" id="hidden-chips"></div>
-  <div class="row">
-    <input id="hide-input" list="hide-list" placeholder="Hide a genre or tag" aria-label="Hide a genre or tag" autocomplete="off" />
-    <button id="hide-add">Add</button>
-  </div>
-  <datalist id="hide-list"></datalist>
-
-  <div class="card slim">
-    <span>Hidden games: <b id="hidden-n">0</b></span>
-    <button class="ghost" id="unhide-all">Unhide all</button>
-  </div>
-
-  <a class="link" href="https://fitgirl-repacks.site/" target="_blank" rel="noopener">Open FitGirl</a>
+  <a class="open" href="https://fitgirl-repacks.site/" target="_blank" rel="noopener">Open FitGirl</a>
   <p class="tip">Press <kbd>/</kbd> on the site to search</p>
   <script src="js/config.js"></script>
   <script src="js/util.js"></script>

@@ -61,6 +61,7 @@ function boot() {
     render();
     applyVisibility();
     feedStart();
+    enrichStart();
   } catch (e) {
     console.error("[FG-R] boot", e);
   } finally {

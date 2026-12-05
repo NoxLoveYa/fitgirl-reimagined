@@ -15,16 +15,26 @@ function fgSearchUrl(query) {
   return `https://fitgirl-repacks.site/?s=${encodeURIComponent(query)}`;
 }
 
-/** WordPress REST posts endpoint (search suggestions: full post HTML incl. cover). */
+/** WordPress REST posts endpoint (search suggestions and enrichment: full post HTML incl. cover). */
 const FG_REST_POSTS_URL = "https://fitgirl-repacks.site/wp-json/wp/v2/posts";
-/** REST fields the suggestions need (keeps the payload to what is parsed). */
-const FG_REST_POST_FIELDS = "id,title,link,content,date";
+/** REST fields a post needs to be built into a RepackItem (keeps the payload to what is parsed). */
+const FG_REST_POST_FIELDS = "id,title,link,content,date,categories";
 /** Category id of the "Updates Digest" posts, excluded from suggestions at the source. */
 const FG_DIGEST_CATEGORY_ID = 46;
+/** Class WordPress puts on an Updates Digest article; the REST path puts it on its detached article too. */
+const FG_DIGEST_CLASS = "category-updates-digest";
 /** Display format for a post's date, matching the site's "December 5, 2025". */
 const FG_DATE_FORMAT = { year: "numeric", month: "long", day: "numeric" };
 /** Month heading between months in the grid ("December 2026"); dates are read in UTC so the month never shifts. */
 const FG_MONTH_FORMAT = { year: "numeric", month: "long", timeZone: "UTC" };
+/** Compact date on cards and rows ("Dec 2"); the month heading and the full date tooltip give the year. */
+const FG_SHORT_DATE_FORMAT = { month: "short", day: "numeric", timeZone: "UTC" };
+/** How long a "Copied" button keeps its confirmation text before it shows its label again. */
+const FG_COPIED_MS = 1200;
+/** What Tab can reach inside the details sheet (its focus trap, sheet.js). */
+const FG_FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])';
+/** Marks a grid card or list row: its data-id is the repack's id (render.js anchoring and click wiring). */
+const FG_ITEM_SELECTOR = "[data-id]";
 const FG_LOCALE = "en-US";
 
 /**
@@ -36,14 +46,15 @@ const FG_LOCALE = "en-US";
  */
 const FG_SNAPSHOT = {
   key: "fg_r_feed",
-  version: 1,
+  version: 2,
   /** RepackItem fields by type, every one checked when a snapshot is restored (scroll.js feedValidItem). */
   fields: {
     text: ["id", "name", "titleRaw", "url", "cat", "date", "dateShort", "cover", "desc"],
     textOrNull: ["company", "languages", "origSizeStr", "repackSizeStr", "version"],
-    textLists: ["genres", "inferredGenres", "screenshots"],
+    textLists: ["genres", "inferredGenres", "screenshots", "covers"],
     linkLists: ["magnets", "torrents"],
     numberOrNull: ["origGB", "repackGB", "savedPct"],
+    flags: ["partial"],
   },
 };
 
@@ -62,6 +73,19 @@ function fgSuggestUrl(query) {
     per_page: String(FG_LIMITS.suggestMax),
     orderby: "relevance",
     categories_exclude: String(FG_DIGEST_CATEGORY_ID),
+    _fields: FG_REST_POST_FIELDS,
+  });
+  return `${FG_REST_POSTS_URL}?${p}`;
+}
+
+/**
+ * @param {string[]} slugs  post slugs of listed posts that only came as excerpts
+ * @returns {string} REST URL for their full content, one request for the whole batch
+ */
+function fgEnrichUrl(slugs) {
+  const p = new URLSearchParams({
+    slug: slugs.join(","),
+    per_page: String(slugs.length),
     _fields: FG_REST_POST_FIELDS,
   });
   return `${FG_REST_POSTS_URL}?${p}`;
@@ -121,8 +145,11 @@ const FG_LIMITS = {
   /** Description mentions of weak adult words (sex scenes, nudity...) needed together before NSFW is inferred. */
   nsfwWeakMin: 3,
   genresPerCard: 6,
-  /** Genre chips shown on a card (rest are in the details sheet). */
-  genresShown: 4,
+  /** Genre chips shown on a grid card and on a list row (the rest are in the details sheet). */
+  genresShownCard: 2,
+  genresShownRow: 3,
+  /** Popular rail: ranks up to this one are set in accent text. */
+  popularTop: 3,
   /** Description snippet length (chars). */
   descChars: 420,
   /** Minimum paragraph length to qualify as a description. */
@@ -136,8 +163,14 @@ const FG_LIMITS = {
   /** Chars before a genre keyword inspected for negation ("not a horror game"). */
   genreNegationChars: 40,
   popularMax: 24,
-  upcomingShown: 30,
+  /** Upcoming digest: titles shown before "Show all" (the parser keeps at most upcomingCap). */
+  upcomingShown: 10,
   upcomingCap: 60,
+  /** Mini bar: it shrinks to its switch on scrolling down past this many px, and a scroll step counts from this many px. */
+  miniCollapseFrom: 120,
+  miniScrollDelta: 12,
+  /** Characters of a magnet's label shown in the details sheet. */
+  magnetLabelChars: 80,
   magnetsMax: 6,
   torrentsMax: 6,
   screenshotsMax: 6,
@@ -158,6 +191,14 @@ const FG_LIMITS = {
   scrollIdleFallbackMs: 200,
   /** Back-navigation snapshot: most loaded items kept (whole pages only). */
   snapshotItems: 300,
+  /** Enrichment: most posts of one listing page that are completed by one REST request (a page lists ~10). */
+  enrichBatch: 20,
+  /** Cover: other images of the post kept as fallbacks when the first one fails to load. */
+  coverAlternates: 2,
+  /** Cover: an image whose width or height attribute is at most this many px is an icon, never the cover. */
+  coverMinPx: 48,
+  /** Cover: wait before the same URL is tried again once (the image host drops a connection now and then). */
+  coverRetryMs: 600,
 };
 
 /** Sort options, shared by the toolbar dropdown and result labels. */
@@ -173,8 +214,15 @@ const FG_RE = {
   popularHeading: /Most Popular Repacks/i,
   upcomingTitle: /UPCOMING REPACKS/i,
   upcomingBullet: /^[⇢→>]/,
-  /** Site posts that are not repacks (search suggestions skip them). */
-  nonRepackTitle: /^Updates Digest\b/i,
+  /**
+   * Site posts that are not repacks, by title: the daily "Updates Digest for …", the "Updates List"
+   * page, "… Updates posted" and "… Repack Updated" news. parseArticle drops them (grid, list,
+   * infinite-scroll pages and suggestions all go through it). A post with no "Repack Size" is no game
+   * either (parse.js isSizeless).
+   */
+  nonRepackTitle: /^Updates (?:Digest|List)\b|\bUpdates posted\s*$|\bRepack Updated\s*$/i,
+  /** Same, by the article's own classes: the digest category, and any static page (type-page). */
+  nonRepackClass: new RegExp(`\\b(?:${FG_DIGEST_CLASS}|type-page)\\b`),
   /** Torrent site by HOSTNAME (a.hostname), so a path or query that merely mentions one does not match. */
   torrentHost: /(?:^|\.)(?:1337x|rutor|tapochek|cs\.rin)(?:\.|$)/i,
   /** Label of the "Genres/Tags:" line of a post. */
@@ -186,7 +234,18 @@ const FG_RE = {
   /** Year and month at the start of a post's ISO datetime. */
   isoMonth: /^(\d{4})-(\d{2})/,
   /** Cuts a tag list off before the next spec field (some posts omit line breaks). */
-  nextSpecField: /Company:|Languages:|Original Size:|Repack Size:/,
+  nextSpecField: /Compan(?:y|ies):|Languages:|Original Size:|Repack Size:/,
+  /**
+   * Every spec label of a post ("Companies:" on about half of them, "Company:" on the rest). The
+   * value of a label runs to the next label (search excerpts have no line breaks). Global: only for matchAll.
+   */
+  specLabel: /(Genres\/Tags|Compan(?:y|ies)|Languages|Original Size|Repack Size):/gi,
+  /** A Languages value: slash-separated codes ("RUS/ENG/MULTI25"), cut before any sentence that follows it. */
+  languagesValue: /^[A-Za-z]+\d*(?:\s*[/,]\s*[A-Za-z]+\d*)*/,
+  /** The excerpt's tail ("… Continue reading <title> →"), stripped from the last spec value. */
+  moreLink: /\s*(?:…|\.{3})?\s*Continue reading\b[\s\S]*$/i,
+  /** Only links into the site's tag taxonomy are genre tags (an excerpt's "Continue reading" link is not). */
+  tagPath: /\/tag\//,
   /**
    * The site's own tag taxonomy splits "Warhammer 40,000" at the comma into two tag links
    * ("Warhammer 40" + "000"). A tag that is exactly a 3-digit group, right after a tag
@@ -194,8 +253,28 @@ const FG_RE = {
    */
   tagDigitGroup: /^\d{3}$/,
   tagEndsDigit: /\d$/,
-  /** Leading size in a spec value ("from 18 GB [Selective Download] Download Mirrors…" on search excerpts). */
-  sizeToken: /(?:from\s+)?[\d.,]+\s*(?:GB|MB)/i,
+  /**
+   * The size itself in a spec value, with its "from" prefix: "from 75.8 GB", "5.6/5.8 GB", "830 MB".
+   * What follows it ("[Selective Download]", "…", the next sentence of an excerpt) is not part of it.
+   */
+  sizeToken: /(?:from\s+)?\d[\d.,]*\s*(?:[GM]B)?(?:\s*\/\s*\d[\d.,]*\s*(?:[GM]B)?)*/i,
+  /** A size token that carries a unit (a bare number is not a size). */
+  sizeUnit: /[GM]B/i,
+  /** The "from" a selective-download size starts with: dropped where a size is captioned "of …" (util.js sizeCaption). */
+  sizeFromPrefix: /^from\s+/i,
+  /** Images that are never a cover, by class: WordPress smileys/emoji and avatars (a class only: a game may be called "Avatar"). */
+  coverSkipClass: /(?:^|\s)(?:wp-smiley|emoji|avatar|gravatar)(?:\s|$)/i,
+  /**
+   * Same, by URL: smiley/emoji folders, gravatar, 1x1 tracking pixels, spacers, and torrent-stats.info
+   * (the seeders/leechers counter badge posts carry after the cover: 570 of 680 posts sampled).
+   */
+  coverSkipSrc: /\/(?:smilies|emoji)\/|s\.w\.org\/|gravatar\.com|torrent-stats\.info|\b1x1\b|\/(?:spacer|pixel|blank)\.(?:gif|png)/i,
+  /**
+   * Image hosts verified to serve the same file over https (their http: URLs answer 301 to https
+   * or are https already: i1..i8.imageban.ru, s01.riotpixels.net) and the site itself: an http:
+   * image from one of them is upgraded before it is shown.
+   */
+  httpsHost: /(?:^|\.)(?:imageban\.ru|riotpixels\.net|fitgirl-repacks\.site)$/i,
   /** Title of the post's collapsible "Game Description" section. */
   descSpoiler: /Game Description/i,
   /** Headings whose list is not game description (DLC names, requirements…): kept out of genre inference. */
@@ -207,7 +286,20 @@ const FG_RE = {
   genreNegation: /\b(?:not|no|never|without|isn['’]t|aren['’]t|doesn['’]t|don['’]t|unlike|instead of|rather than|far from|neither|nor|than|reminiscent of|inspired by|similar to|in the (?:style|vein) of|homage to|nod to)\s+(?:[\w'’-]+\s+){0,5}$/i,
   /** HTML entity in REST text ("Shoot &#039;em up", "Point &amp; Click"): numeric, hex or the five named ones. */
   entity: /&(?:#(\d+)|#x([\da-f]+)|(amp|lt|gt|quot|apos));/gi,
+  /** Whitespace runs: splits a search query into words. */
+  spaces: /\s+/,
+  /** Characters with a meaning in a RegExp (util.js highlightMatch escapes them). */
+  regexSpecials: /[.*+?^${}()|[\]\\]/g,
 };
+
+/** RepackItem fields the listing already gave right: completing a post from its full text (enrich.js) leaves them alone. */
+const FG_LISTING_FIELDS = ["id", "name", "titleRaw", "url", "cat", "date", "dateShort", "isLatest"];
+
+/** Spec label (first three letters, lower case) -> the field its value fills (parse.js specValues). */
+const FG_SPEC_KEYS = { gen: "genres", com: "company", lan: "languages", ori: "orig", rep: "repack" };
+
+/** Attributes an <img> may keep its address in: the plain one first, then the lazy-load plugins' (parse.js imgUrl). */
+const FG_IMG_ATTRS = ["src", "data-src", "data-lazy-src", "data-original"];
 
 /**
  * Genres inferred from description text (parse.js inferGenres). Order is the tie-break
@@ -299,6 +391,8 @@ const FG_ICON_PATHS = {
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/>',
   external: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  chevD: '<path d="M6 9l6 6 6-6"/>',
 };
 
 /** @param {keyof typeof FG_ICON_PATHS} name @returns {string} */

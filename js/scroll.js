@@ -276,6 +276,7 @@ function feedValidItem(it) {
     && f.textLists.every((k) => Array.isArray(it[k]) && it[k].every((s) => typeof s === "string"))
     && f.linkLists.every((k) => isLinks(it[k]))
     && f.numberOrNull.every((k) => it[k] === null || (typeof it[k] === "number" && Number.isFinite(it[k])))
+    && f.flags.every((k) => typeof it[k] === "boolean")
     && (it.isLatest === undefined || typeof it.isLatest === "boolean");
 }
 

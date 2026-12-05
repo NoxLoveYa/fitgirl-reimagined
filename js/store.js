@@ -22,6 +22,7 @@
  * @property {{posts: Object<string, {at: number, g: string[]}>, names: Object<string, string>}} popTags
  *           Rail entries' tags by post slug (fetched lazily, 7-day TTL) and tag id -> name
  * @property {boolean} peek             Session only: show hidden games (dimmed) instead of removing them
+ * @property {boolean} upcomingOpen     Session only: the Upcoming digest shows every title, not the first few
  * @property {import("./parse.js").RepackItem[]} items
  * @property {string[]} upcoming
  * @property {import("./parse.js").PopularEntry[]} popular
@@ -72,6 +73,7 @@ function createState() {
     knownGenres: [],
     popTags: { posts: {}, names: {} },
     peek: false,
+    upcomingOpen: false,
     items: [],
     upcoming: [],
     popular: [],
@@ -114,6 +116,17 @@ function persist() {
     fg_view: state.view,
     fg_theme: state.theme,
   });
+}
+
+/**
+ * Save a repack to the Saved list, or take it off.
+ * @param {string} id  RepackItem id
+ * @returns {boolean}  whether it is saved now
+ */
+function toggleFav(id) {
+  if (!state.favs.delete(id)) state.favs.add(id);
+  persist();
+  return state.favs.has(id);
 }
 
 /** Save what hiding and tagging changed (the popup writes the same keys; main.js syncs it back). */

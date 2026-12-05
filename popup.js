@@ -10,12 +10,20 @@ function sync(state) {
   document.getElementById("status").textContent = on ? "Active on fitgirl-repacks.site" : "Showing the original site";
   document.getElementById("card").classList.toggle("on-state", on);
   document.getElementById("toggle").setAttribute("aria-checked", String(on));
-  document.getElementById("grid")?.classList.toggle("on", (state.fg_view || "grid") === "grid");
-  document.getElementById("list")?.classList.toggle("on", state.fg_view === "list");
+  const view = state.fg_view === "list" ? "list" : "grid";
+  for (const id of ["grid", "list"]) {
+    const b = document.getElementById(id);
+    b.classList.toggle("on", id === view);
+    b.setAttribute("aria-pressed", String(id === view));
+  }
   const theme = state.fg_theme || "system";
-  document.querySelectorAll("[data-theme-opt]").forEach((b) =>
-    b.classList.toggle("on", b.dataset.themeOpt === theme)
-  );
+  document.querySelectorAll("[data-theme-opt]").forEach((b) => {
+    b.classList.toggle("on", b.dataset.themeOpt === theme);
+    b.setAttribute("aria-pressed", String(b.dataset.themeOpt === theme));
+  });
+  // the popup follows the stored Appearance choice; Auto leaves it to the system setting
+  if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+  else delete document.documentElement.dataset.theme;
   syncHidden(state);
 }
 

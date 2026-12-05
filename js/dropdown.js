@@ -78,7 +78,8 @@ function fillDropdown(prefix, options) {
     if (list.dataset.sig !== sig) {
       const focused = list.contains(document.activeElement) ? document.activeElement.dataset.value : null;
       list.innerHTML = options
-        .map((o) => `<button role="option" data-value="${escapeHtml(o.value)}" aria-selected="false">${escapeHtml(o.label)}</button>`)
+        // the check slot is decoration: selection is announced through aria-selected
+        .map((o) => `<button role="option" data-value="${escapeHtml(o.value)}" aria-selected="false"><span class="fg-r-ck" aria-hidden="true">${fgIcon("check")}</span><span class="fg-r-dd-lbl">${escapeHtml(o.label)}</span></button>`)
         .join("");
       list.dataset.sig = sig;
       if (focused != null) [...list.querySelectorAll('[role="option"]')].find((o) => o.dataset.value === focused)?.focus();

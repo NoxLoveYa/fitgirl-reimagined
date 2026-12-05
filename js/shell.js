@@ -2,16 +2,20 @@
  * Owns the shared DOM refs (root, gridEl, …). Render and sheet fill them in.
  */
 
-let root, gridEl, upcomingEl, popularEl, metaEl, moreEl, searchInput;
+let root, gridEl, upcomingEl, popularEl, titleEl, metaEl, moreEl, searchInput;
 
 function injectShell() {
-  // top floating toggle (always visible even when disabled)
+  // floating glass switch, bottom left (always visible, even when the overlay is off). It lives
+  // outside #fg-r-root, so reimagined.css gives it its own tokens (light via body.fg-r-light).
   const bar = document.createElement("div");
   bar.id = "fg-r-mini";
   bar.innerHTML = `
-      <button id="fg-r-toggle" title="Toggle Reimagined UI">FitGirl Reimagined</button>
-      <span id="fg-r-count"></span>`;
+      <button type="button" id="fg-r-toggle" role="switch" aria-checked="true" aria-label="Reimagined" aria-describedby="fg-r-count" title="Turn the Reimagined overlay on or off">
+        <span class="fg-r-sw" aria-hidden="true"></span>
+        <span class="fg-r-mini-t"><span class="fg-r-mini-l">Reimagined</span><span class="fg-r-mini-c" id="fg-r-count"></span></span>
+      </button>`;
   document.documentElement.appendChild(bar);
+  wireMiniCollapse(bar);
   bar.querySelector("#fg-r-toggle").addEventListener("click", () => {
     state.enabled = !state.enabled;
     persist();
@@ -29,47 +33,59 @@ function injectShell() {
             <span class="fg-r-title">FitGirl Reimagined</span>
           </a>
           <div class="fg-r-searchwrap">
-            ${fgIcon("search")}
-            <input id="fg-r-search" type="search" placeholder="Search repacks · press Enter" aria-label="Search repacks (press Enter)" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="fg-r-sg-list" />
-            <kbd class="fg-r-kbd" aria-hidden="true">/</kbd>
+            <div class="fg-r-cap">
+              ${fgIcon("search")}
+              <input id="fg-r-search" type="search" placeholder="Search repacks · press Enter" aria-label="Search repacks (press Enter)" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="fg-r-sg-list" />
+              <kbd class="fg-r-kbd" aria-hidden="true">/</kbd>
+            </div>
             <div class="fg-r-sg" id="fg-r-sg" hidden>
-              <div class="fg-r-sg-status" id="fg-r-sg-status" role="status" hidden></div>
+              <div class="fg-r-sg-cap" aria-hidden="true">Repacks</div>
               <div id="fg-r-sg-list" role="listbox" aria-label="Search suggestions"></div>
+              <div class="fg-r-sg-status" id="fg-r-sg-status" role="status" hidden></div>
             </div>
           </div>
           <div class="fg-r-controls">
-            <button id="fg-r-favs" title="Show saved only" aria-pressed="false">${fgIcon("bookmark")}<span>Saved</span><span class="fg-r-count" id="fg-r-favs-n"></span></button>
-            <div class="fg-r-seg" role="group" aria-label="Layout">
+            <div class="fg-r-cap">
+              <button id="fg-r-favs" title="Show saved only" aria-pressed="false">${fgIcon("bookmark")}<span class="fg-r-lbl">Saved</span><span class="fg-r-count" id="fg-r-favs-n"></span></button>
+            </div>
+            <div class="fg-r-cap fg-r-seg" role="group" aria-label="Layout">
               <button data-view="grid" title="Grid view" aria-label="Grid view">${fgIcon("grid")}</button>
               <button data-view="list" title="List view" aria-label="List view">${fgIcon("list")}</button>
             </div>
-            <div class="fg-r-seg" role="group" aria-label="Appearance">
+            <div class="fg-r-cap fg-r-seg" role="group" aria-label="Appearance">
               <button data-theme-opt="system" title="Follow system appearance" aria-label="Follow system appearance">${fgIcon("auto")}</button>
               <button data-theme-opt="light" title="Light appearance" aria-label="Light appearance">${fgIcon("sun")}</button>
               <button data-theme-opt="dark" title="Dark appearance" aria-label="Dark appearance">${fgIcon("moon")}</button>
             </div>
-            <button id="fg-r-original" title="Show the original site">${fgIcon("external")}<span>Original</span></button>
+            <div class="fg-r-cap">
+              <button id="fg-r-original" title="Show the original site">${fgIcon("external")}<span class="fg-r-lbl">Original</span></button>
+            </div>
           </div>
         </div>
       </header>
       <div class="fg-r-filters">
-        <div class="fg-r-dd" id="fg-r-month-dd" hidden>
-          <button class="fg-r-dd-btn" id="fg-r-month-btn" aria-haspopup="listbox" aria-expanded="false" title="Browse a month of the archive"><span>Latest posts</span></button>
-          <div class="fg-r-dd-list" id="fg-r-month-list" role="listbox" aria-label="Archive month" hidden></div>
+        <div class="fg-r-titles">
+          <h1 class="fg-r-h1" id="fg-r-h1">Latest repacks</h1>
+          <div class="fg-r-meta" id="fg-r-meta" aria-live="polite"></div>
         </div>
-        <div class="fg-r-dd" id="fg-r-genre-dd">
-          <button class="fg-r-dd-btn" id="fg-r-genre-btn" aria-haspopup="listbox" aria-expanded="false" title="Filter by genre/tag"><span>All genres</span></button>
-          <div class="fg-r-dd-list" id="fg-r-genre-list" role="listbox" aria-label="Filter by genre" hidden></div>
+        <div class="fg-r-pops">
+          <div class="fg-r-dd" id="fg-r-month-dd" hidden>
+            <button class="fg-r-dd-btn" id="fg-r-month-btn" aria-haspopup="listbox" aria-expanded="false" title="Browse a month of the archive"><span>Latest posts</span>${fgIcon("chevD")}</button>
+            <div class="fg-r-dd-list" id="fg-r-month-list" role="listbox" aria-label="Archive month" hidden></div>
+          </div>
+          <div class="fg-r-dd" id="fg-r-genre-dd">
+            <button class="fg-r-dd-btn" id="fg-r-genre-btn" aria-haspopup="listbox" aria-expanded="false" title="Filter by genre/tag"><span>All genres</span>${fgIcon("chevD")}</button>
+            <div class="fg-r-dd-list" id="fg-r-genre-list" role="listbox" aria-label="Filter by genre" hidden></div>
+          </div>
+          <div class="fg-r-dd" id="fg-r-sort-dd">
+            <button class="fg-r-dd-btn" id="fg-r-sort-btn" aria-haspopup="listbox" aria-expanded="false" title="Sort"><span>Newest</span>${fgIcon("chevD")}</button>
+            <div class="fg-r-dd-list" id="fg-r-sort-list" role="listbox" aria-label="Sort" hidden></div>
+          </div>
+          <div class="fg-r-dd" id="fg-r-hide-dd">
+            <button class="fg-r-dd-btn" id="fg-r-hide-btn" aria-haspopup="listbox" aria-expanded="false" title="Hide games by genre or tag"><span>Hide</span>${fgIcon("chevD")}</button>
+            <div class="fg-r-dd-list" id="fg-r-hide-list" role="listbox" aria-label="Hide genres" hidden></div>
+          </div>
         </div>
-        <div class="fg-r-dd" id="fg-r-sort-dd">
-          <button class="fg-r-dd-btn" id="fg-r-sort-btn" aria-haspopup="listbox" aria-expanded="false" title="Sort"><span>Newest</span></button>
-          <div class="fg-r-dd-list" id="fg-r-sort-list" role="listbox" aria-label="Sort" hidden></div>
-        </div>
-        <div class="fg-r-dd" id="fg-r-hide-dd">
-          <button class="fg-r-dd-btn" id="fg-r-hide-btn" aria-haspopup="listbox" aria-expanded="false" title="Hide games by genre or tag"><span>Hide</span></button>
-          <div class="fg-r-dd-list" id="fg-r-hide-list" role="listbox" aria-label="Hide genres" hidden></div>
-        </div>
-        <div class="fg-r-meta" id="fg-r-meta" aria-live="polite"></div>
       </div>
       <div class="fg-r-layout" id="fg-r-layout">
         <div class="fg-r-main">
@@ -83,7 +99,7 @@ function injectShell() {
         <span>Unofficial overlay. All content © FitGirl. Data parsed live from the page — no tracking.</span>
         <span><a href="https://fitgirl-repacks.site/faq/" target="_blank" rel="noopener">FAQ</a> · <a href="https://fitgirl-repacks.site/all-my-repacks-a-z/" target="_blank" rel="noopener">A–Z index</a></span>
       </footer>
-      <div class="fg-r-modal-back" id="fg-r-modal-back" hidden><div class="fg-r-modal" id="fg-r-modal" role="dialog" aria-modal="true" aria-label="Repack details"></div></div>
+      <div class="fg-r-modal-back" id="fg-r-modal-back" hidden><div class="fg-r-modal" id="fg-r-modal" role="dialog" aria-modal="true" aria-labelledby="fg-r-m-title" tabindex="-1"></div></div>
     `;
   document.documentElement.appendChild(root);
 
@@ -91,6 +107,7 @@ function injectShell() {
   gridEl = root.querySelector("#fg-r-grid");
   upcomingEl = root.querySelector("#fg-r-upcoming");
   popularEl = root.querySelector("#fg-r-pop");
+  titleEl = root.querySelector("#fg-r-h1");
   metaEl = root.querySelector("#fg-r-meta");
   moreEl = root.querySelector("#fg-r-more");
   wireGrid();
@@ -147,11 +164,31 @@ function injectShell() {
   root.querySelector("#fg-r-original").addEventListener("click", () => {
     state.enabled = false; persist(); applyVisibility();
   });
-  root.querySelector("#fg-r-modal-back").addEventListener("click", (e) => {
-    if (e.target.id === "fg-r-modal-back") closeModal();
-  });
+  initSheet();
   applyTheme();
   syncViewSeg();
+}
+
+/**
+ * The mini bar floats over the cards, so while the reader scrolls down it shrinks to its switch
+ * (class is-collapsed: the label and count fade out, see the CSS). Scrolling up, hovering or
+ * focusing it brings the text back. One passive scroll listener, read once per frame; small
+ * movements are ignored so a nudge or a scroll anchor adjustment does not flicker it.
+ * @param {HTMLElement} bar
+ */
+function wireMiniCollapse(bar) {
+  let lastY = window.scrollY;
+  let frame = 0;
+  window.addEventListener("scroll", () => {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      const y = window.scrollY;
+      if (Math.abs(y - lastY) < FG_LIMITS.miniScrollDelta) return;
+      bar.classList.toggle("is-collapsed", y > lastY && y > FG_LIMITS.miniCollapseFrom);
+      lastY = y;
+    });
+  }, { passive: true });
 }
 
 function syncViewSeg() {
@@ -162,17 +199,27 @@ function syncViewSeg() {
   gridEl.classList.toggle("is-list", state.view === "list");
 }
 
+/** The mini switch mirrors state: on/off, and how many repacks are loaded (or "Original site" when off). */
+function syncMini() {
+  const toggle = document.querySelector("#fg-r-toggle");
+  const count = document.querySelector("#fg-r-count");
+  toggle?.setAttribute("aria-checked", String(state.enabled));
+  if (!count) return;
+  const n = state.items.length;
+  count.textContent = !state.enabled ? "Original site" : n ? `${n} ${n === 1 ? "repack" : "repacks"} loaded` : "";
+}
+
 function applyVisibility() {
-  const mini = document.querySelector("#fg-r-mini");
   if (state.enabled) {
     document.body.classList.add("fg-r-hide-orig");
     if (root) root.hidden = false;
-    if (mini) mini.classList.add("is-on");
     feedPoke();
+    enrichPoke();
   } else {
     document.body.classList.remove("fg-r-hide-orig");
     if (root) root.hidden = true;
-    if (mini) mini.classList.remove("is-on");
     feedStop(); // a disabled overlay loads nothing
+    enrichStop();
   }
+  syncMini();
 }

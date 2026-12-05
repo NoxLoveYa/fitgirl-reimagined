@@ -11,14 +11,15 @@ split into `js/`). New code follows them; fixes that break them get reverted.
   `preload.js`'s pre-paint guard and `main.js`'s boot sequence, so cross-file
   references always resolve. Two manifest entries: `config → preload`
   (`document_start`, with the CSS) then
-  `util → parse → store → taglookup → dropdown → theme → shell → render → scroll → sheet → suggest → main`
+  `util → parse → store → taglookup → dropdown → theme → shell → render → scroll → enrich → sheet → suggest → main`
   (`document_end`). Full order:
-  `config → preload → util → parse → store → taglookup → dropdown → theme → shell → render → scroll → sheet → suggest → main`.
+  `config → preload → util → parse → store → taglookup → dropdown → theme → shell → render → scroll → enrich → sheet → suggest → main`.
 - **R2 — One file, one job.** `config` values · `util` pure helpers ·
   `parse` page→data · `store` state+persistence · `taglookup` tags by slug (REST+cache) ·
   `dropdown`/`theme` widgets ·
   `shell` DOM skeleton · `render` state→DOM · `scroll` infinite-scroll fetching, buffer and Back snapshot
-  (data only: it calls render.js to draw) · `sheet` details modal ·
+  (data only: it calls render.js to draw) · `enrich` REST posts → items, and completing excerpt items ·
+  `sheet` details modal ·
   `suggest` search suggestions dropdown ·
   `preload` pre-paint guard · `main` boot only. A change touches one file; two files means rethink it.
 - **R3 — No magic values in logic.** Numbers, URLs, regexes and option lists
